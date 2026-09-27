@@ -1,5 +1,5 @@
 #include "amis.h"
-#include "aes.h"
+#include "mbedtls/aes.h"
 #include "esphome/core/log.h"
 #include <sstream>
 #include <iomanip>
@@ -116,11 +116,18 @@ namespace esphome
         for (int i = 8; i < 16; i++)
           this->iv[i] = this->receive_buffer[15];
 
-        AES128_CBC_decrypt_buffer(this->decode_buffer, this->receive_buffer + OFFS_DIF + 0, 16, this->key, this->iv);
-        AES128_CBC_decrypt_buffer(this->decode_buffer + 16, this->receive_buffer + OFFS_DIF + 16, 16, 0, 0);
-        AES128_CBC_decrypt_buffer(this->decode_buffer + 32, this->receive_buffer + OFFS_DIF + 32, 16, 0, 0);
-        AES128_CBC_decrypt_buffer(this->decode_buffer + 48, this->receive_buffer + OFFS_DIF + 48, 16, 0, 0);
-        AES128_CBC_decrypt_buffer(this->decode_buffer + 64, this->receive_buffer + OFFS_DIF + 64, 16, 0, 0);
+        mbedtls_aes_context aes_ctx;
+        mbedtls_aes_init(&aes_ctx);
+        mbedtls_aes_setkey_dec(&aes_ctx, this->key, 128);
+        int ret = mbedtls_aes_crypt_cbc(&aes_ctx, MBEDTLS_AES_DECRYPT, 80, this->iv,
+                                        this->receive_buffer + OFFS_DIF, this->decode_buffer);
+        mbedtls_aes_free(&aes_ctx);
+        if (ret != 0)
+        {
+          ESP_LOGE(TAG, "AES decryption failed (%d)", ret);
+          this->reset_telegram();
+          return;
+        }
 
         if (this->decode_buffer[0] != 0x2f || this->decode_buffer[1] != 0x2f)
         {
